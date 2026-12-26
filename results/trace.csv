@@ -1,0 +1,6 @@
+claim_id,paper_location,unit,input_ref,analysis_ref,filter,numerator,denominator,output_ref,commit,status
+RQ1a,TBD,obligation,templates/obligations.csv,TBD,B1_UNMET,,,,,pending
+RQ1b,TBD,cycle,templates/cycles.csv,TBD,confirmed_violation,,,,,pending
+RQ2,TBD,project,templates/obligations.csv,TBD,by_structure,,,,,pending
+RQ3,TBD,cycle,templates/recovery.csv,TBD,frozen_target,,,,,pending
+RQ4,TBD,review,templates/responses.csv,scripts/summary.py,as_is,,,,,planned

@@ -1,0 +1,5 @@
+case_id,supported,unmet,unknown,maximum,record_status
+DEMO1,return,state,NONE,return,as_is
+DEMO2,return,NONE,state,return,as_is
+DEMO3,NONE,state,NONE,NONE,injected
+DEMO4,return,NONE,NONE,return,clean
