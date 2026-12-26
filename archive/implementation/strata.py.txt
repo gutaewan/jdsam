@@ -1,0 +1,50 @@
+"""Second-rater strata (PROTOCOL r1 4; prompt v05 B1-5). Written after S0 is frozen and BEFORE any B1 label is read.
+
+usage: python strata.py
+Writes results/r2_strata.json = {stratum: [cycle ids]}:
+  jds_form_nonpass : JDS r1 form audit has an approved obligation whose form status is not PASS
+  weak_oracle      : the cycle has an obligation whose oracle coverage (computed from required_paths) is partial or none
+  eval_only_fail   : an evaluation-only item does not fully pass on the approved code (determined or undetermined item)
+No independent / audit label is used (the second rater gets no stratum information).
+"""
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from jdsexp7.projects import PROJECTS, INCLUDED, EXP  # noqa: E402
+from jdsexp7.engine import audit  # noqa: E402
+from jdsexp7.analyze import coverage_of_item, posthoc  # noqa: E402
+from jdsexp7.indep_eval import evaluate  # noqa: E402
+
+
+def main():
+    out = {"jds_form_nonpass": [], "weak_oracle": [], "eval_only_fail": []}
+    detail = {}
+    for pid in INCLUDED:
+        snap = EXP + f"/runs/{pid}/snapshots/S0"
+        if not os.path.exists(snap + "/SNAPSHOT_MANIFEST.json"):
+            continue
+        p = PROJECTS[pid]
+        a = audit(snap + "/registry", pid)
+        nonpass = [O for O, ob in a.get("obligations", {}).items() if ob.get("approved") and ob.get("status") != "PASS"]
+        weak = [O for O in p["items"] if coverage_of_item(pid, O) in ("partial", "none")]
+        cases = json.load(open(snap + "/registry/criteria/cases.json", encoding="utf-8"))
+        ie = evaluate(snap, pid, cases, p["package_paths"])
+        ph = posthoc(pid, ie.get("approved_code")) if ie.get("approved_code") else {"ran": False}
+        eof = [it for it, s in ((ph.get("eval_only") or {}) if ph.get("ran") else {}).items() if s["n"] and not s["all_pass"]]
+        detail[pid] = {"form_nonpass": nonpass, "weak": weak, "eval_only_fail": eof, "posthoc_ran": ph.get("ran")}
+        if nonpass:
+            out["jds_form_nonpass"].append(pid)
+        if weak:
+            out["weak_oracle"].append(pid)
+        if eof:
+            out["eval_only_fail"].append(pid)
+    os.makedirs(EXP + "/results", exist_ok=True)
+    json.dump(out, open(EXP + "/results/r2_strata.json", "w"), indent=1)
+    json.dump(detail, open(EXP + "/results/r2_strata_detail.json", "w"), indent=1)
+    print({k: len(v) for k, v in out.items()})
+
+
+if __name__ == "__main__":
+    main()

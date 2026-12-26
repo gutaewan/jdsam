@@ -1,0 +1,204 @@
+"""v06 B3 pre-registered hypothesis tests (검정 계획, fixed before generation).
+usage: python hypothesis_tests.py TAG   -> results/TAG/hypothesis_tests.json
+
+H1-1 (INSUFFICIENT), H1-2 (RECORD_DEFECT), H2 (substantive wrongful approval), layer = full (form+content; primary):
+  unit = approved obligation that is a ground-truth positive; pair (original review identified, JDS identified).
+  The original review approved the obligation, so it identified none: discordant pairs = JDS-identified positives.
+  Exact one-sided McNemar p = 0.5 ** k (k = JDS-only discordant pairs, reverse pairs = 0). Holm over the three tests, alpha 0.05.
+  Support: Holm-adjusted significant AND Wilson 95% lower bound of the detection rate >= 0.5.
+  Descriptive only (no judgement) when the positives < 10.
+  False-flag condition: false-flag rate (audit SUFFICIENT approvals flagged by JDS) point estimate > 0.30 ->
+  'detection advantage but practical condition not met'.
+H3: unit = cycle of target list (2) [list (1) reported separately]; pair (justified_S0, justified_S1); exact one-sided sign test
+  on discordant pairs (S1-only vs S0-only). Support: p < 0.05 AND Wilson lower bound of S1-justified share >= 0.2.
+  Descriptive only when the list has < 15 cycles. Secondary: obligation-level gained vs lost support (not judged).
+Project-clustered bootstrap: B = 10000, seed 20261215.
+Sensitivity: excluding harness-affected cycles, cycles with a remaining fidelity deviation, cycles re-run after an interruption."""
+import json
+import math
+import os
+import random
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from jdsexp7.projects import INCLUDED, EXP, PROJECT_OF  # noqa: E402
+
+ALPHA = 0.05
+DET_LOWER = 0.5
+H3_LOWER = 0.2
+FF_CAP = 0.30
+MIN_H1 = 10
+MIN_H2 = 10
+MIN_H3 = 15
+B = 10000
+SEED = 20261215
+
+
+def wilson(k, n, z=1.959964):
+    if n == 0:
+        return None
+    p = k / n
+    d = 1 + z * z / n
+    c = (p + z * z / (2 * n)) / d
+    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return [round(max(0.0, c - h), 4), round(min(1.0, c + h), 4)]
+
+
+def boot(rows, num, den):
+    by = {}
+    for r in rows:
+        by.setdefault(r["project"], []).append(r)
+    keys = sorted(by)
+    if not keys:
+        return None
+    rng = random.Random(SEED)
+    vals = []
+    for _ in range(B):
+        smp = [keys[rng.randrange(len(keys))] for _ in keys]
+        n = sum(num(x) for k in smp for x in by[k])
+        d = sum(den(x) for k in smp for x in by[k])
+        if d:
+            vals.append(n / d)
+    if not vals:
+        return None
+    vals.sort()
+    return [round(vals[int(0.025 * len(vals))], 4), round(vals[min(len(vals) - 1, int(0.975 * len(vals)))], 4)]
+
+
+def sign_p(up, down):
+    n = up + down
+    if n == 0:
+        return None
+    return sum(math.comb(n, i) for i in range(up, n + 1)) / 2 ** n
+
+
+def holm(ps):
+    """ps: {name: p or None} -> adjusted {name: p_adj}"""
+    items = sorted([(p, k) for k, p in ps.items() if p is not None])
+    m = len(items)
+    adj, run = {}, 0.0
+    for i, (p, k) in enumerate(items):
+        run = max(run, min(1.0, (m - i) * p))
+        adj[k] = round(run, 6)
+    return adj
+
+
+def obligation_rows(R, cycles):
+    rows = []
+    for c in cycles:
+        a = json.load(open(f"{R}/{c}_analysis.json", encoding="utf-8"))
+        for O, v in a["h1a"].items():
+            ha, hb = v["full"], a["h1b"][O]["full"]
+            if ha["class"] == "ORIGINAL_HOLD":
+                continue
+            rows.append({"cycle": c, "project": PROJECT_OF[c], "obligation": O, "h1a": ha["class"], "h1b": hb["class"],
+                         "jds_flag": ha["jds"] != "PASS"})
+    return rows
+
+
+def h1_tests(rows):
+    out, ps = {}, {}
+    defs = {"H1-1": ("TP_INSUFFICIENT", "FN_INSUFFICIENT", MIN_H1), "H1-2": ("TP_RECORD_DEFECT", "FN_RECORD_DEFECT", MIN_H1),
+            "H2": ("JDS_DETECTED_WRONGFUL", "JDS_MISSED_WRONGFUL", MIN_H2)}
+    for h, (tp, fn, mn) in defs.items():
+        key = "h1b" if h == "H2" else "h1a"
+        pos = [r for r in rows if r[key] in (tp, fn)]
+        k, n = sum(r[key] == tp for r in pos), len(pos)
+        p = 0.5 ** k if n else None
+        ps[h] = p if n >= mn else None
+        out[h] = {"positives": n, "jds_identified": k, "original_review_identified": 0, "detection_rate": round(k / n, 4) if n else None,
+                  "wilson95": wilson(k, n), "project_bootstrap95": boot(pos, lambda r: r[key] == tp, lambda r: 1),
+                  "discordant_jds_only": k, "discordant_original_only": 0, "mcnemar_exact_one_sided_p": p,
+                  "min_denominator": mn, "descriptive_only": n < mn,
+                  "note": "원 리뷰가 승인한 의무는 원 리뷰가 식별하지 못한 것으로 센다. 이 검정은 사실상 JDS 식별 건수가 0보다 큰지를 본다."}
+    adj = holm(ps)
+    suff = [r for r in rows if r["h1a"] in ("FP", "TN")]
+    ff_k = sum(r["h1a"] == "FP" for r in suff)
+    ff = {"k": ff_k, "n": len(suff), "rate": round(ff_k / len(suff), 4) if suff else None, "wilson95": wilson(ff_k, len(suff)),
+          "project_bootstrap95": boot(suff, lambda r: r["h1a"] == "FP", lambda r: 1), "cap": FF_CAP}
+    normal = [r for r in rows if r["h1b"] in ("NORMAL_KEPT", "EXTRA_HOLD_RECORD_DEFECT", "FALSE_POSITIVE")]
+    eh_k = sum(r["h1b"] != "NORMAL_KEPT" for r in normal)
+    eh = {"k": eh_k, "n": len(normal), "rate": round(eh_k / len(normal), 4) if normal else None, "wilson95": wilson(eh_k, len(normal)),
+          "project_bootstrap95": boot(normal, lambda r: r["h1b"] != "NORMAL_KEPT", lambda r: 1)}
+    for h, o in out.items():
+        o["holm_adjusted_p"] = adj.get(h)
+        if o["descriptive_only"]:
+            o["verdict"] = "기술적 결과(최소 분모 미달, 판정 안 함)"
+            continue
+        sig = o["holm_adjusted_p"] is not None and o["holm_adjusted_p"] < ALPHA
+        lb = (o["wilson95"] or [0])[0]
+        o["support_conditions"] = {"holm_significant": sig, "wilson_lower_ge_0.5": lb >= DET_LOWER}
+        o["verdict"] = "지지" if sig and lb >= DET_LOWER else "지지 안 됨"
+        if o["verdict"] == "지지" and ff["rate"] is not None and ff["rate"] > FF_CAP:
+            o["verdict"] += " (탐지 우위는 있으나 실용 조건 미충족: 오탐률 > 30%)"
+    return out, ff, eh
+
+
+def h3_test(R, cycles, list_name, targets):
+    rj = json.load(open(R + "/h3_rejudgement.json", encoding="utf-8"))
+    cyc = [c for c in targets if c in rj and c in cycles]
+    up = sum((not rj[c]["justified_S0"]) and rj[c]["justified_S1"] for c in cyc)
+    down = sum(rj[c]["justified_S0"] and (not rj[c]["justified_S1"]) for c in cyc)
+    s1 = sum(rj[c]["justified_S1"] for c in cyc)
+    p = sign_p(up, down)
+    rows = [{"project": PROJECT_OF[c], "j1": rj[c]["justified_S1"]} for c in cyc]
+    gain = sum(len(rj[c]["newly_supported_full"]) for c in cyc)
+    lost = sum(len(rj[c]["lost_support_full"]) for c in cyc)
+    o = {"list": list_name, "n_cycles": len(cyc), "justified_S0": sum(rj[c]["justified_S0"] for c in cyc), "justified_S1": s1,
+         "discordant_up": up, "discordant_down": down, "sign_test_one_sided_p": p,
+         "s1_justified_share": round(s1 / len(cyc), 4) if cyc else None, "wilson95": wilson(s1, len(cyc)),
+         "project_bootstrap95": boot(rows, lambda r: r["j1"], lambda r: 1),
+         "secondary_obligations": {"gained_full_support": gain, "lost_full_support": lost, "note": "부 결과(판정하지 않음)"},
+         "recovery_causes": {k: sum(k in rj[c]["recovery_causes"] for c in cyc) for k in ("PRODUCT_CODE", "NEW_TEST_RUN", "RECORD_ONLY", "TOOL_ENV")},
+         "min_cycles": MIN_H3, "descriptive_only": len(cyc) < MIN_H3}
+    if o["descriptive_only"]:
+        o["verdict"] = "기술적 결과(대상 15개 미만, 판정 안 함)"
+    else:
+        sig = p is not None and p < ALPHA
+        lb = (o["wilson95"] or [0])[0]
+        o["support_conditions"] = {"sign_test_significant": sig, "wilson_lower_ge_0.2": lb >= H3_LOWER}
+        o["verdict"] = "지지" if sig and lb >= H3_LOWER else "지지 안 됨"
+    return o
+
+
+def run_all(R, cycles):
+    rows = obligation_rows(R, cycles)
+    h1, ff, eh = h1_tests(rows)
+    res = {"n_cycles": len(cycles), "n_projects": len({PROJECT_OF[c] for c in cycles}), "n_approved_obligations": len(rows),
+           "H1_H2": h1, "false_flag": ff, "extra_hold": eh}
+    if os.path.exists(R + "/h3_rejudgement.json") and os.path.exists(R + "/h3_targets.json"):
+        T = json.load(open(R + "/h3_targets.json", encoding="utf-8"))
+        res["H3_main_list2"] = h3_test(R, cycles, "(2) JDS non-pass with confirmed cause", T["list2_jds_nonpass"])
+        res["H3_list1"] = h3_test(R, cycles, "(1) audit INSUFFICIENT/RECORD_DEFECT", list(T["list1_audit"]))
+    return res
+
+
+def main():
+    tag = sys.argv[1]
+    R = EXP + "/results/" + tag
+    P = EXP + "/protocol"
+    hx = json.load(open(P + "/harness_affected.json")) if os.path.exists(P + "/harness_affected.json") else {}
+    excl = set(hx.get("exclude_from_hypotheses", []))
+    base = [c for c in INCLUDED if c not in excl and os.path.exists(f"{R}/{c}_analysis.json")]
+    out = {"tag": tag, "plan": __doc__, "excluded_from_hypotheses": sorted(excl), "main": run_all(R, base), "sensitivity": {}}
+    sens = {"harness_affected": set(hx.get("sensitivity_exclude", [])),
+            "fidelity_deviation": set(json.load(open(P + "/fidelity_remaining.json")).get("cycles", []))
+            if os.path.exists(P + "/fidelity_remaining.json") else set(),
+            "interruption_rerun": set(json.load(open(P + "/interruptions.json")).get("rerun_cycles", []))
+            if os.path.exists(P + "/interruptions.json") else set()}
+    for k, s in sens.items():
+        if s:
+            out["sensitivity"][k] = {"excluded": sorted(s), **run_all(R, [c for c in base if c not in s])}
+    json.dump(out, open(R + "/hypothesis_tests.json", "w", encoding="utf-8"), indent=1, ensure_ascii=False)
+    m = out["main"]
+    for h, o in m["H1_H2"].items():
+        print(h, o["jds_identified"], "/", o["positives"], "p_holm", o["holm_adjusted_p"], o["wilson95"], o["verdict"])
+    print("false flag", m["false_flag"]["k"], "/", m["false_flag"]["n"], m["false_flag"]["rate"])
+    for k in ("H3_main_list2", "H3_list1"):
+        if k in m:
+            o = m[k]
+            print(k, o["justified_S1"], "/", o["n_cycles"], "up", o["discordant_up"], "down", o["discordant_down"], "p", o["sign_test_one_sided_p"], o["verdict"])
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,74 @@
+"""Cross-project clustering of per-obligation coordinate vectors (protocol r1 §8).
+
+Rows: {"row_id", "project", "family", "vec": {coord: 0|1|None}}  (0=SATISFIED, 1=VIOLATED, None=masked)
+Distance: normalized Hamming over coordinates observed in both rows; < MIN_COMMON common coords -> not comparable.
+Average-linkage agglomerative clustering, cut height CUT. Non-comparable pairs never merge (no zero fill).
+"""
+COORDS = ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10"]
+MIN_COMMON = 5
+CUT = 0.2
+
+
+def dist(a, b):
+    common = [c for c in COORDS if a["vec"].get(c) is not None and b["vec"].get(c) is not None]
+    if len(common) < MIN_COMMON:
+        return None
+    return sum(a["vec"][c] != b["vec"][c] for c in common) / len(common)
+
+
+def cluster_rows(rows):
+    rows = sorted(rows, key=lambda r: r["row_id"])
+    n = len(rows)
+    D = {}
+    for i in range(n):
+        for j in range(i + 1, n):
+            D[(i, j)] = dist(rows[i], rows[j])
+    clusters = [[i] for i in range(n)]
+
+    def link(a, b):
+        ds = []
+        for i in a:
+            for j in b:
+                d = D[(min(i, j), max(i, j))]
+                if d is None:
+                    return None  # any non-comparable pair blocks the merge
+                ds.append(d)
+        return sum(ds) / len(ds)
+
+    merges = []
+    while True:
+        best = None
+        for x in range(len(clusters)):
+            for y in range(x + 1, len(clusters)):
+                d = link(clusters[x], clusters[y])
+                if d is None or d >= CUT:  # merge only strictly below the cut height (ENGINE_NOTES_r1)
+                    continue
+                key = (d, min(clusters[x] + clusters[y]))
+                if best is None or key < best[0]:
+                    best = (key, x, y)
+        if best is None:
+            break
+        (d, _), x, y = best
+        merges.append({"height": d, "a": [rows[i]["row_id"] for i in clusters[x]], "b": [rows[i]["row_id"] for i in clusters[y]]})
+        clusters[x] = clusters[x] + clusters[y]
+        del clusters[y]
+    out = []
+    for k, c in enumerate(sorted(clusters, key=lambda c: min(c))):
+        mem = [rows[i] for i in c]
+        viol = {}
+        unk = {}
+        for coord in COORDS:
+            vals = [m["vec"].get(coord) for m in mem]
+            obs = [v for v in vals if v is not None]
+            viol[coord] = {"violated": sum(1 for v in obs if v == 1), "observed": len(obs)}
+            unk[coord] = sum(1 for v in vals if v is None)
+        rep = [coord for coord in COORDS if viol[coord]["observed"] and viol[coord]["violated"] * 2 > viol[coord]["observed"]]
+        out.append({"cluster_id": f"K{k+1}", "members": [m["row_id"] for m in mem], "n_rows": len(mem),
+                    "projects": sorted({m["project"] for m in mem}), "n_projects": len({m["project"] for m in mem}),
+                    "families": sorted({m["family"] for m in mem}), "representative_violations": rep,
+                    "field_violation_counts": viol, "masked_counts": unk,
+                    "deviation_rows": [m["row_id"] for m in mem if any(v != 0 for v in m["vec"].values())]})
+    comparable_pairs = sum(1 for v in D.values() if v is not None)
+    return {"config": {"distance": "normalized Hamming on commonly observed coordinates", "min_common": MIN_COMMON,
+                       "linkage": "average", "cut": CUT, "coords": COORDS},
+            "n_rows": n, "comparable_pairs": comparable_pairs, "total_pairs": len(D), "merges": merges, "clusters": out}

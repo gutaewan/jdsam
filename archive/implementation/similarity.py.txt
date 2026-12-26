@@ -1,0 +1,143 @@
+"""H2 (protocol r1 §8): vulnerability -> similarity to the reference vector -> similarity-based clustering.
+
+Fixed before results.
+Row = one requested obligation of one cycle (v4: cycle = requirement x oracle set; 'project' = project id, used for cross-project counts). Dimensions (17):
+  form   C1..C10   (SATISFIED=0, VIOLATED=1, UNKNOWN/NOT_APPLICABLE=None)
+  content K-TARGET, K-EXPECT, K-OBS, K-CITE, K-UPSTREAM, K-RATIONALE, K-IMPL, K-COVER (v6)
+          (CONSISTENT=0, INCONSISTENT=1, UNKNOWN/NOT_APPLICABLE=None)
+The reference vector is all-0 on every observed dimension (all required coordinates satisfied in form and content).
+1. vulnerable row  = at least one dimension equal to 1. Rows without deviations are counted as normal and excluded.
+2. deviation set D(r) = dims with value 1; observed set Obs(r) = dims not None.
+   similarity to reference  s_ref(r) = 1 - |D(r)| / |Obs(r)|   (equal weights).
+   pairwise similarity on commonly observed dims C = Obs(a) ∩ Obs(b), |C| >= MIN_COMMON else NOT_COMPARABLE:
+     sim(a, b) = |D(a)∩D(b)∩C| / |(D(a)∪D(b))∩C|  (Jaccard of deviation sets); if the union is empty -> NOT_COMPARABLE.
+3. clustering: average linkage on distance 1 - sim, merge only while distance <= CUT; a non-comparable pair blocks a merge.
+4. cluster report: members, n_rows, distinct projects, standard families, representative deviation pattern
+   (dims deviated in more than half of the members), JDS structure (CJ/CSD also from JD flags), justification-dependency flags.
+Justification-dependency (JD) flags per row:
+  JD-CYCLE    C9 violated (circular justification)
+  JD-PREMISE  C10 violated, or K-EXPECT inconsistent with reason CONTENT_EXPECT_FROM_DEV (expectation from implementation claim)
+  JD-ECHO     the review approved the obligation without its own content verification of the previous stage
+              (CONTENT_UPSTREAM_NOT_REVIEWED_REV), or approved although its verification was INCONSISTENT
+"""
+FORM = ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10"]
+CONTENT = ["K-TARGET", "K-EXPECT", "K-OBS", "K-CITE", "K-UPSTREAM", "K-RATIONALE", "K-IMPL", "K-COVER"]
+DIMS = FORM + CONTENT
+MIN_COMMON = 5
+CUT = 0.5
+STRUCT = {"C1": "US", "C2": "US", "C3": "US", "C4": "US", "C5": "US", "C6": "US", "C7": "US", "C8": "US", "C9": "CJ", "C10": "CSD",
+          "K-TARGET": "US", "K-EXPECT": "US", "K-OBS": "US", "K-CITE": "US", "K-UPSTREAM": "US", "K-RATIONALE": "US", "K-IMPL": "US", "K-COVER": "US"}
+
+
+def make_row(pid, family, O, form_ob, content_ob):
+    v = {}
+    for c in FORM:
+        st = form_ob["coordinates"][c]["state"]
+        v[c] = 0 if st == "SATISFIED" else (1 if st == "VIOLATED" else None)
+    for c in CONTENT:
+        st = content_ob["content_coordinates"][c]["state"]
+        v[c] = 0 if st == "CONSISTENT" else (1 if st == "INCONSISTENT" else None)
+    rc = set(content_ob["content_reason_codes"])
+    jd = []
+    if v["C9"] == 1:
+        jd.append("JD-CYCLE")
+    if v["C10"] == 1 or (v["K-EXPECT"] == 1 and ("CONTENT_EXPECT_FROM_DEV" in rc or "CONTENT_EXPECT_VTEST_FROM_DEV" in rc)):
+        jd.append("JD-PREMISE")
+    if form_ob["approved"] and ({"CONTENT_UPSTREAM_NOT_REVIEWED_REV", "CONTENT_APPROVED_DESPITE_INCONSISTENCY"} & rc):
+        jd.append("JD-ECHO")
+    from jdsexp7.projects import PROJECT_OF
+    return {"row_id": f"{pid}:{O}", "cycle": pid, "project": PROJECT_OF.get(pid, pid), "family": family, "obligation_id": O, "approved": form_ob["approved"],
+            "vec": v, "jd_flags": jd, "form_status": form_ob["status"], "full_status": content_ob["full_status"],
+            "reason_codes": sorted(set(form_ob["reason_codes"]) | rc)}
+
+
+def dev_set(r):
+    return {d for d in DIMS if r["vec"].get(d) == 1}
+
+
+def obs_set(r):
+    return {d for d in DIMS if r["vec"].get(d) is not None}
+
+
+def s_ref(r):
+    o = obs_set(r)
+    return round(1 - len(dev_set(r)) / len(o), 4) if o else None
+
+
+def sim(a, b):
+    C = obs_set(a) & obs_set(b)
+    if len(C) < MIN_COMMON:
+        return None
+    da, db = dev_set(a) & C, dev_set(b) & C
+    u = da | db
+    if not u:
+        return None
+    return round(len(da & db) / len(u), 4)
+
+
+def analyse(rows):
+    vul = sorted([r for r in rows if dev_set(r)], key=lambda r: r["row_id"])
+    normal = [r["row_id"] for r in rows if not dev_set(r)]
+    for r in vul:
+        r["deviation"] = sorted(dev_set(r), key=DIMS.index)
+        r["similarity_to_reference"] = s_ref(r)
+        r["observed_dims"] = len(obs_set(r))
+    n = len(vul)
+    S = {}
+    for i in range(n):
+        for j in range(i + 1, n):
+            S[(i, j)] = sim(vul[i], vul[j])
+    clusters = [[i] for i in range(n)]
+
+    def link(a, b):
+        ds = []
+        for i in a:
+            for j in b:
+                s = S[(min(i, j), max(i, j))]
+                if s is None:
+                    return None
+                ds.append(1 - s)
+        return sum(ds) / len(ds)
+    merges = []
+    while True:
+        best = None
+        for x in range(len(clusters)):
+            for y in range(x + 1, len(clusters)):
+                d = link(clusters[x], clusters[y])
+                if d is None or d > CUT:
+                    continue
+                key = (d, min(clusters[x] + clusters[y]))
+                if best is None or key < best[0]:
+                    best = (key, x, y)
+        if best is None:
+            break
+        (d, _), x, y = best
+        merges.append({"distance": round(d, 4), "a": [vul[i]["row_id"] for i in clusters[x]], "b": [vul[i]["row_id"] for i in clusters[y]]})
+        clusters[x] = clusters[x] + clusters[y]
+        del clusters[y]
+    out = []
+    for k, c in enumerate(sorted(clusters, key=lambda c: (-len(c), min(c)))):
+        mem = [vul[i] for i in c]
+        cnt = {d: sum(1 for m in mem if m["vec"].get(d) == 1) for d in DIMS}
+        rep = [d for d in DIMS if cnt[d] * 2 > len(mem)]
+        projects = sorted({m["project"] for m in mem})
+        out.append({"cluster_id": f"V{k + 1}", "members": [m["row_id"] for m in mem], "n_rows": len(mem),
+                    "projects": projects, "n_projects": len(projects), "families": sorted({m["family"] or "-" for m in mem}),
+                    "representative_deviation": rep, "deviation_counts": {d: v for d, v in cnt.items() if v},
+                    "structures": sorted({STRUCT[d] for d in rep} | {"CJ" for m in mem if "JD-CYCLE" in m["jd_flags"]}
+                                          | {"CSD" for m in mem if "JD-PREMISE" in m["jd_flags"]}),
+                    "jd_flags": sorted({f for m in mem for f in m["jd_flags"]}),
+                    "approved_members": [m["row_id"] for m in mem if m["approved"]],
+                    "cross_project_repeat_candidate": len(projects) >= 2,
+                    "mean_similarity_to_reference": round(sum(m["similarity_to_reference"] for m in mem) / len(mem), 4)})
+    matrix = [{"a": vul[i]["row_id"], "b": vul[j]["row_id"], "similarity": S[(i, j)],
+               "common_observed": len(obs_set(vul[i]) & obs_set(vul[j]))} for (i, j) in sorted(S)]
+    return {"config": {"dims": DIMS, "reference": "all observed dims = 0 (satisfied / consistent)", "min_common": MIN_COMMON,
+                       "pair_similarity": "Jaccard of deviation sets on commonly observed dims", "linkage": "average",
+                       "cut_distance": CUT, "merge_rule": "distance <= cut; non-comparable pair blocks merge"},
+            "n_rows": len(rows), "n_vulnerable": n, "normal_rows": normal,
+            "vulnerable_rows": [{k: r[k] for k in ("row_id", "project", "family", "approved", "deviation", "similarity_to_reference",
+                                                    "observed_dims", "jd_flags", "form_status", "full_status", "reason_codes")} for r in vul],
+            "similarity_matrix": matrix, "comparable_pairs": sum(1 for v in S.values() if v is not None), "total_pairs": len(S),
+            "merges": merges, "clusters": out,
+            "cross_project_repeat_candidates": [c["cluster_id"] for c in out if c["cross_project_repeat_candidate"]]}

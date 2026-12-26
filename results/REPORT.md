@@ -1,41 +1,27 @@
-# JDSAM 실증 결과 보고서 | 작성 양식
+# NATEXP7 results
 
-**미입력**은 결과가 이 저장소에 등록되지 않았다는 뜻이다. 0건이나 효과 없음으로 해석하지 않는다. RQ4는 계획 단계다. examples의 테스트값은 본문에 옮기지 않는다.
+On 21–22 December 2026, I evaluated 100 behavior-change tasks from 15 projects. Seventy-five full and 25 partial approvals covered 335 of 369 requested obligations. The remaining 34 are outside the primary H1 and H2 denominators. See [main.csv](main.csv).
 
-## 1. 실험 범위
+## RQ1 | Evidence
 
-원고 버전, 실행 날짜, 평가 정책, 코드 커밋, 프로젝트 수, 후보 및 제외 사례, 분석 대상 사이클, 확인 의무와 경로 수를 기록한다. 최초 후보에서 최종 분모까지의 감소 이유를 명시한다.
+The independent audit classified 18 approved obligations as insufficient, five as record defects with evidence but broken citation reach, and 312 as sufficient. Non-pass counts were 17, five and 79 respectively. Among sufficient approvals, 37 were flagged by form checks alone and 79 after content checks, an increase of 42. The 79 comprise 76 VIOLATION and three HOLD outputs. These are recorded tool statuses, not retrospective theoretical obligation labels. See [crosswalk.csv](crosswalk.csv).
 
-## 2. 자동 분석
+## RQ2 | Conformance and cause localization
 
-| 질문 | 분자 | 분모 | 관측값 | 확인할 반례 |
-|---|---|---|---|---|
-| RQ1a | B2도 미충족으로 지목 | B1 미충족 의무 | 미입력 | 미탐, 오탐, 미확인 |
-| RQ1b | 대응 범위를 추가 지목 | 독립 시험에서 확인한 기존 실질 오승인 사례 | 미입력 | 잘못된 속성 지목 |
-| RQ2 | 해당 구조가 관측된 프로젝트 | 분석 대상 프로젝트 | 미입력 | 정상 의존성 |
-| RQ3 | 최초 범위 전체 회복 | 고정한 보완 대상 | 미입력 | 부분 승인, 미해결 |
+The independent assessment identified 19 unsupported, 315 supported and one unverifiable obligation. The procedure flagged 12/19 unsupported and 89/315 supported approvals. The 19 comprise 17 test-evidence findings, one content finding and one clause-matched evaluation-only failure. All seven misses lacked oracle correspondence. The 234 cause records comprise 103 form and 131 content findings. Multiple findings can refer to one obligation.
 
-RQ1a 교차표, RQ2 단계와 필드별 분포, RQ3 전후 근거 위치를 추가한다. 동일 사례의 복수 의무를 독립 프로젝트로 세지 않는다.
+- Werkzeug accounted for eight unsupported cases, all detected, and 25 flags among 27 audit-sufficient cases. Excluding it yields 4/11 (36.4%). This project exclusion is a post hoc release analysis.
+- Excluding the 27 harness-affected generation cycles instead yields 5/11 (45.5%). Equal denominator sizes mask different membership.
+- The original project bootstrap 95% intervals were 84.2–100% for H1-1, 18.2–87.5% for H2 and 21.1–41.7% for primary H3. This release calculates Wilson intervals. These do not account for within-project dependence.
 
-## 3. RQ4 전문가 평가
+## RQ3 | Reassessment
 
-| 검토자 | 형식 | 유효 건수 | 최대 범위 일치 | 근거 포함 일치 | 오승인 | 미확인 승인 | 시간 중앙값 | Raw TLX |
-|---|---|---|---|---|---|---|---|---|
-| A | C1 | — | — | — | — | — | — | — |
-| A | C2 | — | — | — | — | — | — | — |
-| B | C1 | — | — | — | — | — | — | — |
-| B | C2 | — | — | — | — | — | — | — |
+The primary list contains 52 cycles with traced non-pass causes. The secondary list contains 19 audit-positive cycles. Eighteen overlap, yielding 53 distinct cycles. Full original approval, frozen policy pass, sufficient evidence for every obligation and absence of independent conformance problems jointly held in 16/52 and 6/19 respectively. In the primary list, 68 obligations gained support and 12 lost it. Of the 19 H2 cases, four were outside remediation and all 15 targeted cases remained unsupported. Recovery counts cannot be cited as functional repairs.
 
-각 비율에 분자와 분모를 표시한다. 개인별 서술은 공개 승인 범위에 맞게 조정한다. 두 형식 모두 일치, C1만 일치, C2만 일치, 둘 다 불일치를 사례별로 기록한다. 근거 설명과 시간이 상충한 사례를 포함한다.
+## Worked trace P1-R1 / DJ-A1
 
-## 4. 삽입 오류 점검
+The original review approved DJ-A1 and form checks passed. E1-P1 and E1-P4 had cited passing evidence while E1-P2 and E1-P3 were missing. K-COVER flagged the gap. The evidence audit found insufficiency while H2 classified the obligation as supported. P1-R1 met all recovery conditions on reassessment. This case separates evidence quality from behavior.
 
-일반 사례와 분리한다. 삽입한 오류, 올바른 원본 위치, 오류 지적 여부, 정확한 수정 여부, 최종 범위 및 정상 기록 오경고를 기록한다. 소수의 의도적 오류에서 관찰된 반응은 현장의 실제 오류율이 아니다.
+## Assessment reliability
 
-## 5. 독자가 확인할 대표 사례
-
-사례 ID → 요청 조건 및 속성 → 최초 승인 → 원본 근거 → B1과 B2 차이 → 보완 → 전문가 설명 → 해석 한계를 한 사례씩 작성한다. 개선 사례와 악화 또는 무변화 사례를 함께 검토한다.
-
-## 6. 결론 및 한계
-
-두 전문가와 선정 사례에서 관찰한 양상만 기술한다. 검토자가 원본으로 판단을 설명했는지와 결론만 일치했는지 구분한다. C0 미포함, 순서 효과, 사례 선정, 기준표의 독립성, 중단, 데이터 접근 제한을 보고한다. 향상 여부가 불분명하면 그 자체를 남긴다.
+On 26 cycles reassessed by another model, 90 content ratings had observed agreement 0.944, κ 0.698, AC1 0.939 and PABAK 0.917. For 79 evidence ratings all four were 1.00, with only five insufficient cases. These model agreement figures come from the study report and do not describe human reviewers.

@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Release example audit",
+  "type": "object",
+  "properties": {
+    "audited_ref": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "revision": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "revision"
+      ],
+      "additionalProperties": false
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "PASS",
+        "VIOLATION",
+        "HOLD"
+      ]
+    },
+    "supported_scope": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "condition_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "property_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "condition_id",
+          "property_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "structures": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "CJ",
+          "CSD",
+          "US",
+          "Hybrid"
+        ]
+      }
+    }
+  },
+  "required": [
+    "audited_ref",
+    "status",
+    "supported_scope",
+    "structures"
+  ],
+  "additionalProperties": false
+}

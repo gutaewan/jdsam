@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Release example obligation",
+  "type": "object",
+  "properties": {
+    "obligation_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "scope": {
+      "type": "object",
+      "properties": {
+        "condition_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "property_id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "condition_id",
+        "property_id"
+      ],
+      "additionalProperties": false
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "SAT",
+        "UNMET",
+        "UNKNOWN"
+      ]
+    }
+  },
+  "required": [
+    "obligation_id",
+    "scope",
+    "state"
+  ],
+  "additionalProperties": false
+}
