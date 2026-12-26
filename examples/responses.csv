@@ -1,9 +1,0 @@
-reviewer,case_id,condition,estimated_max,approved,evidence_ok,review_sec,flag_error
-A,DEMO1,C1,return,return,0,68,NA
-B,DEMO1,C2,return,return|state,1,74,NA
-A,DEMO2,C2,return|state,return|state,0,60,NA
-B,DEMO2,C1,return,return,1,89,NA
-A,DEMO3,C1,NONE,NONE,1,54,1
-B,DEMO3,C2,state,state,0,55,0
-A,DEMO4,C2,return,return,1,48,0
-B,DEMO4,C1,NONE,NONE,0,80,1
